@@ -1,31 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // Global default deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }
 
-    // --- GLOBAL HELPERS ---
-    function isSignedIn() {
-      return request.auth != null;
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+    function isValidId(id) { return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function strOk(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function optStr(d, k, max) { return !(k in d) || (d[k] is string && d[k].size() <= max); }
+    function optNum(d, k) { return !(k in d) || (d[k] is number && d[k] >= 0); }
+    function validCreateTs() {
+      return incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+             incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
     }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
+    function validUpdateTs() {
+      return incoming().createdAt == existing().createdAt &&
+             incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
     }
 
     function isBootstrappedAdmin() {
@@ -33,356 +27,201 @@ service cloud.firestore {
              request.auth.token.email == 'sobhybider@gmail.com' &&
              request.auth.token.email_verified == true;
     }
-
-    function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
-      );
+    function staffDocRoleIn(roles) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in roles;
     }
+    function isAdmin() { return isBootstrappedAdmin() || staffDocRoleIn(['admin']); }
+    function isStaff() { return isBootstrappedAdmin() || staffDocRoleIn(['admin', 'editor', 'reviewer']); }
+    function isEditorOrAdmin() { return isBootstrappedAdmin() || staffDocRoleIn(['admin', 'editor']); }
 
-    function isStaff() {
-      return isBootstrappedAdmin() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'editor', 'reviewer']
-      );
+    function isValidUserProfile(d) {
+      return strOk(d.userId, 1, 128) && strOk(d.displayName, 1, 80) &&
+             d.language in ['ar', 'en'] && d.themeMode in ['system', 'light', 'dark'] &&
+             d.role in ['user', 'reviewer', 'editor', 'admin'] &&
+             optStr(d, 'email', 150) && optStr(d, 'photoUrl', 500);
     }
-
-    function isEditorOrAdmin() {
-      return isBootstrappedAdmin() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'editor']
-      );
+    function isValidFavorite(d) {
+      return strOk(d.productId, 1, 128) && strOk(d.productName, 1, 160) &&
+             strOk(d.categoryId, 1, 60) && d.lowestPriceEgp is number && d.lowestPriceEgp >= 0 &&
+             optStr(d, 'imageKey', 300);
     }
-
-    // --- VALIDATION HELPERS ---
-
-    function isValidUserProfile(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.language in ['ar', 'en'] &&
-             data.themeMode in ['system', 'light', 'dark'] &&
-             data.role in ['user', 'reviewer', 'editor', 'admin'] &&
-             (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500));
+    function isValidWatchlistItem(d) {
+      return strOk(d.productId, 1, 128) && strOk(d.productName, 1, 160) &&
+             d.currentPriceEgp is number && d.currentPriceEgp >= 0 &&
+             d.targetPriceEgp is number && d.targetPriceEgp >= 0 && d.notifyOnDrop is bool;
     }
-
-    function isValidFavorite(data) {
-      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
-             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
-             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 60 &&
-             data.lowestPriceEgp is number && data.lowestPriceEgp >= 0 &&
-             (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 300));
+    function isValidComparison(d) {
+      return strOk(d.title, 1, 140) && strOk(d.categoryId, 1, 60) &&
+             d.productIds is list && d.productIds.size() >= 2 && d.productIds.size() <= 5 && d.productIds[0] is string;
     }
-
-    function isValidWatchlistItem(data) {
-      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
-             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 160 &&
-             data.currentPriceEgp is number && data.currentPriceEgp >= 0 &&
-             data.targetPriceEgp is number && data.targetPriceEgp >= 0 &&
-             data.notifyOnDrop is bool;
+    function isValidSearchHistory(d) {
+      return strOk(d.queryText, 1, 120) && strOk(d.categoryId, 1, 60);
     }
-
-    function isValidComparison(data) {
-      return data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
-             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 60 &&
-             data.productIds is list && data.productIds.size() >= 2 && data.productIds.size() <= 5 &&
-             data.productIds[0] is string;
+    function isValidAdminMember(d) {
+      return strOk(d.uid, 1, 128) && strOk(d.email, 3, 150) && d.role in ['admin', 'editor', 'reviewer'];
     }
-
-    function isValidSearchHistory(data) {
-      return data.queryText is string && data.queryText.size() >= 1 && data.queryText.size() <= 120 &&
-             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 60;
+    function isValidCatalogProduct(d) {
+      return strOk(d.nameAr, 1, 180) && strOk(d.nameEn, 1, 180) && strOk(d.brand, 1, 80) &&
+             strOk(d.categoryId, 1, 60) && d.condition in ['new', 'used'] &&
+             d.currentPriceEgp is number && d.currentPriceEgp >= 0 &&
+             d.priceStatus in ['updated', 'needs_review', 'unavailable', 'outdated'] &&
+             strOk(d.priceSource, 1, 200) && d.publishState in ['published', 'archived'] &&
+             strOk(d.createdBy, 1, 128) && optStr(d, 'subCategory', 80) &&
+             optNum(d, 'previousPriceEgp') && optStr(d, 'unitSize', 60) && optNum(d, 'unitPriceEgp') &&
+             (!('rating' in d) || (d.rating is number && d.rating >= 0 && d.rating <= 5)) &&
+             (!('reviewCount' in d) || (d.reviewCount is int && d.reviewCount >= 0)) &&
+             (!('viewCount' in d) || (d.viewCount is int && d.viewCount >= 0)) &&
+             optStr(d, 'releaseYear', 20) && optStr(d, 'warranty', 120) && optStr(d, 'availability', 80) &&
+             (!('featuredDeal' in d) || d.featuredDeal is bool) &&
+             (!('worthBuying' in d) || d.worthBuying is bool) &&
+             optStr(d, 'imageKey', 200) && optStr(d, 'imageUrl', 500);
     }
-
-    function isValidAdminMember(data) {
-      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
-             data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
-             data.role in ['admin', 'editor', 'reviewer'];
+    function isValidTelecomOffer(d) {
+      return d.carrierId in ['vodafone', 'orange', 'etisalat', 'we'] &&
+             d.offerType in ['recharge_card', 'call_bundle', 'internet_bundle', 'home_internet', 'sim_line'] &&
+             strOk(d.titleAr, 1, 160) && strOk(d.titleEn, 1, 160) &&
+             d.priceEgp is number && d.priceEgp >= 0 &&
+             d.publishState in ['published', 'archived'] && strOk(d.priceSource, 1, 200) &&
+             strOk(d.createdBy, 1, 128) && optNum(d, 'actualBalanceEgp') &&
+             optStr(d, 'quotaLabel', 120) && optStr(d, 'validityLabel', 80) &&
+             optStr(d, 'subscriptionCode', 80) && optStr(d, 'termsAr', 400);
     }
-
-    function isValidCatalogProduct(data) {
-      return data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 180 &&
-             data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 180 &&
-             data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 80 &&
-             data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 60 &&
-             data.condition in ['new', 'used'] &&
-             data.currentPriceEgp is number && data.currentPriceEgp >= 0 &&
-             data.priceStatus in ['updated', 'needs_review', 'unavailable', 'outdated'] &&
-             data.priceSource is string && data.priceSource.size() >= 1 && data.priceSource.size() <= 200 &&
-             data.publishState in ['published', 'archived'] &&
-             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
-             (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 80)) &&
-             (!('previousPriceEgp' in data) || (data.previousPriceEgp is number && data.previousPriceEgp >= 0)) &&
-             (!('unitSize' in data) || (data.unitSize is string && data.unitSize.size() <= 60)) &&
-             (!('unitPriceEgp' in data) || (data.unitPriceEgp is number && data.unitPriceEgp >= 0)) &&
-             (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
-             (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0)) &&
-             (!('viewCount' in data) || (data.viewCount is int && data.viewCount >= 0)) &&
-             (!('releaseYear' in data) || (data.releaseYear is string && data.releaseYear.size() <= 20)) &&
-             (!('warranty' in data) || (data.warranty is string && data.warranty.size() <= 120)) &&
-             (!('availability' in data) || (data.availability is string && data.availability.size() <= 80)) &&
-             (!('featuredDeal' in data) || data.featuredDeal is bool) &&
-             (!('worthBuying' in data) || data.worthBuying is bool) &&
-             (!('imageKey' in data) || (data.imageKey is string && data.imageKey.size() <= 200)) &&
-             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500));
+    function isValidReview(d) {
+      return strOk(d.productId, 1, 128) && strOk(d.userId, 1, 128) && strOk(d.authorName, 1, 80) &&
+             d.rating is int && d.rating >= 1 && d.rating <= 5 && strOk(d.comment, 3, 1000) &&
+             d.verifiedPurchase is bool && d.moderationState in ['approved', 'flagged', 'removed'] &&
+             optStr(d, 'prosText', 400) && optStr(d, 'consText', 400);
     }
-
-    function isValidTelecomOffer(data) {
-      return data.carrierId in ['vodafone', 'orange', 'etisalat', 'we'] &&
-             data.offerType in ['recharge_card', 'call_bundle', 'internet_bundle', 'home_internet', 'sim_line'] &&
-             data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 160 &&
-             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 160 &&
-             data.priceEgp is number && data.priceEgp >= 0 &&
-             data.publishState in ['published', 'archived'] &&
-             data.priceSource is string && data.priceSource.size() >= 1 && data.priceSource.size() <= 200 &&
-             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
-             (!('actualBalanceEgp' in data) || (data.actualBalanceEgp is number && data.actualBalanceEgp >= 0)) &&
-             (!('quotaLabel' in data) || (data.quotaLabel is string && data.quotaLabel.size() <= 120)) &&
-             (!('validityLabel' in data) || (data.validityLabel is string && data.validityLabel.size() <= 80)) &&
-             (!('subscriptionCode' in data) || (data.subscriptionCode is string && data.subscriptionCode.size() <= 80)) &&
-             (!('termsAr' in data) || (data.termsAr is string && data.termsAr.size() <= 400));
+    function isValidReport(d) {
+      return strOk(d.userId, 1, 128) && d.reportType in ['wrong_price', 'fake_review', 'suggest_product'] &&
+             strOk(d.targetId, 1, 128) && strOk(d.targetName, 1, 180) && strOk(d.details, 3, 1000) &&
+             d.status in ['pending', 'reviewed', 'resolved'] && optNum(d, 'suggestedPriceEgp');
     }
-
-    function isValidReview(data) {
-      return data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128 &&
-             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
-             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
-             data.comment is string && data.comment.size() >= 3 && data.comment.size() <= 1000 &&
-             data.verifiedPurchase is bool &&
-             data.moderationState in ['approved', 'flagged', 'removed'] &&
-             (!('prosText' in data) || (data.prosText is string && data.prosText.size() <= 400)) &&
-             (!('consText' in data) || (data.consText is string && data.consText.size() <= 400));
-    }
-
-    function isValidReport(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.reportType in ['wrong_price', 'fake_review', 'suggest_product'] &&
-             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
-             data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 180 &&
-             data.details is string && data.details.size() >= 3 && data.details.size() <= 1000 &&
-             data.status in ['pending', 'reviewed', 'resolved'] &&
-             (!('suggestedPriceEgp' in data) || (data.suggestedPriceEgp is number && data.suggestedPriceEgp >= 0));
-    }
-
-    // --- COLLECTION RULES ---
 
     match /users/{userId} {
       allow get, list: if isSignedIn() && (isOwner(userId) || isAdmin());
-
-      allow create: if isSignedIn() &&
-                       isOwner(userId) &&
-                       isValidId(userId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().role == 'user' &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['userId', 'displayName', 'language', 'themeMode', 'role', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'role', 'createdAt', 'updatedAt']) &&
-                       isValidUserProfile(incoming());
-
-      allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       (
-                         (isOwner(userId) &&
-                          incoming().role == existing().role &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'language', 'themeMode', 'updatedAt'])) ||
-                         (isAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
-                       );
-
+      allow create: if isOwner(userId) && isValidId(userId) && incoming().userId == request.auth.uid &&
+        incoming().role == 'user' && validCreateTs() && isValidUserProfile(incoming()) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'language', 'themeMode', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'language', 'themeMode', 'role', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId && validUpdateTs() && (
+          (isOwner(userId) && incoming().role == existing().role &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'language', 'themeMode', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
+        );
       allow delete: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
 
       match /favorites/{productId} {
-        allow get, list: if isSignedIn() && isOwner(userId);
-        allow create: if isSignedIn() && isOwner(userId) && isValidId(productId) &&
-                         isValidFavorite(incoming()) &&
-                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().keys().hasAll(['productId', 'productName', 'categoryId', 'lowestPriceEgp', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['productId', 'productName', 'categoryId', 'lowestPriceEgp', 'imageKey', 'createdAt', 'updatedAt']);
-        allow update: if isSignedIn() && isOwner(userId) && isValidId(productId) &&
-                         isValidFavorite(incoming()) &&
-                         incoming().productId == existing().productId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'categoryId', 'lowestPriceEgp', 'imageKey', 'updatedAt']);
-        allow delete: if isSignedIn() && isOwner(userId) && isValidId(productId);
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(productId) && isValidFavorite(incoming()) && validCreateTs() &&
+          incoming().keys().hasAll(['productId', 'productName', 'categoryId', 'lowestPriceEgp', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['productId', 'productName', 'categoryId', 'lowestPriceEgp', 'imageKey', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) && isValidId(productId) && isValidFavorite(incoming()) &&
+          incoming().productId == existing().productId && validUpdateTs() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'categoryId', 'lowestPriceEgp', 'imageKey', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(productId);
       }
 
       match /watchlist/{productId} {
-        allow get, list: if isSignedIn() && isOwner(userId);
-        allow create: if isSignedIn() && isOwner(userId) && isValidId(productId) &&
-                         isValidWatchlistItem(incoming()) &&
-                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().keys().hasAll(['productId', 'productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['productId', 'productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'createdAt', 'updatedAt']);
-        allow update: if isSignedIn() && isOwner(userId) && isValidId(productId) &&
-                         isValidWatchlistItem(incoming()) &&
-                         incoming().productId == existing().productId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'updatedAt']);
-        allow delete: if isSignedIn() && isOwner(userId) && isValidId(productId);
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(productId) && isValidWatchlistItem(incoming()) && validCreateTs() &&
+          incoming().keys().hasAll(['productId', 'productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['productId', 'productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) && isValidId(productId) && isValidWatchlistItem(incoming()) &&
+          incoming().productId == existing().productId && validUpdateTs() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'currentPriceEgp', 'targetPriceEgp', 'notifyOnDrop', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(productId);
       }
 
       match /comparisons/{comparisonId} {
-        allow get, list: if isSignedIn() && isOwner(userId);
-        allow create: if isSignedIn() && isOwner(userId) && isValidId(comparisonId) &&
-                         isValidComparison(incoming()) &&
-                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().keys().hasAll(['title', 'categoryId', 'productIds', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['title', 'categoryId', 'productIds', 'createdAt', 'updatedAt']);
-        allow update: if isSignedIn() && isOwner(userId) && isValidId(comparisonId) &&
-                         isValidComparison(incoming()) &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'categoryId', 'productIds', 'updatedAt']);
-        allow delete: if isSignedIn() && isOwner(userId) && isValidId(comparisonId);
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(comparisonId) && isValidComparison(incoming()) && validCreateTs() &&
+          incoming().keys().hasAll(['title', 'categoryId', 'productIds', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['title', 'categoryId', 'productIds', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) && isValidId(comparisonId) && isValidComparison(incoming()) &&
+          validUpdateTs() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'categoryId', 'productIds', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(comparisonId);
       }
 
       match /search_history/{entryId} {
-        allow get, list: if isSignedIn() && isOwner(userId);
-        allow create: if isSignedIn() && isOwner(userId) && isValidId(entryId) &&
-                         isValidSearchHistory(incoming()) &&
-                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().keys().hasAll(['queryText', 'categoryId', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['queryText', 'categoryId', 'createdAt', 'updatedAt']);
-        allow update: if isSignedIn() && isOwner(userId) && isValidId(entryId) &&
-                         isValidSearchHistory(incoming()) &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['queryText', 'categoryId', 'updatedAt']);
-        allow delete: if isSignedIn() && isOwner(userId) && isValidId(entryId);
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(entryId) && isValidSearchHistory(incoming()) && validCreateTs() &&
+          incoming().keys().hasAll(['queryText', 'categoryId', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['queryText', 'categoryId', 'createdAt', 'updatedAt']);
+        allow update: if isOwner(userId) && isValidId(entryId) && isValidSearchHistory(incoming()) &&
+          validUpdateTs() && incoming().diff(existing()).affectedKeys().hasOnly(['queryText', 'categoryId', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
       }
     }
 
     match /admins/{adminUid} {
       allow get: if isSignedIn() && (isOwner(adminUid) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(adminUid) &&
-                       incoming().uid == adminUid &&
-                       isValidAdminMember(incoming()) &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'updatedAt']);
-      allow update: if isAdmin() && isValidId(adminUid) &&
-                       isValidAdminMember(incoming()) &&
-                       incoming().uid == existing().uid &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
+      allow create: if isAdmin() && isValidId(adminUid) && incoming().uid == adminUid &&
+        isValidAdminMember(incoming()) && validCreateTs() &&
+        incoming().keys().hasAll(['uid', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'email', 'role', 'createdAt', 'updatedAt']);
+      allow update: if isAdmin() && isValidId(adminUid) && isValidAdminMember(incoming()) &&
+        incoming().uid == existing().uid && validUpdateTs() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(adminUid);
     }
 
     match /catalog_products/{productId} {
       allow get, list: if isSignedIn() && (existing().publishState == 'published' || isStaff());
-
-      allow create: if isEditorOrAdmin() && isValidId(productId) &&
-                       incoming().createdBy == request.auth.uid &&
-                       isValidCatalogProduct(incoming()) &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['nameAr', 'nameEn', 'brand', 'categoryId', 'condition', 'currentPriceEgp', 'priceStatus', 'priceSource', 'publishState', 'createdBy', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['nameAr', 'nameEn', 'brand', 'categoryId', 'subCategory', 'condition', 'currentPriceEgp', 'previousPriceEgp', 'unitSize', 'unitPriceEgp', 'rating', 'reviewCount', 'viewCount', 'releaseYear', 'warranty', 'availability', 'priceStatus', 'priceSource', 'publishState', 'featuredDeal', 'worthBuying', 'imageKey', 'imageUrl', 'createdBy', 'createdAt', 'updatedAt']);
-
-      allow update: if isStaff() && isValidId(productId) &&
-                       isValidCatalogProduct(incoming()) &&
-                       incoming().createdBy == existing().createdBy &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       (
-                         isEditorOrAdmin() ||
-                         incoming().diff(existing()).affectedKeys().hasOnly(['priceStatus', 'currentPriceEgp', 'previousPriceEgp', 'priceSource', 'updatedAt'])
-                       );
-
+      allow create: if isEditorOrAdmin() && isValidId(productId) && incoming().createdBy == request.auth.uid &&
+        isValidCatalogProduct(incoming()) && validCreateTs() &&
+        incoming().keys().hasAll(['nameAr', 'nameEn', 'brand', 'categoryId', 'condition', 'currentPriceEgp', 'priceStatus', 'priceSource', 'publishState', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['nameAr', 'nameEn', 'brand', 'categoryId', 'subCategory', 'condition', 'currentPriceEgp', 'previousPriceEgp', 'unitSize', 'unitPriceEgp', 'rating', 'reviewCount', 'viewCount', 'releaseYear', 'warranty', 'availability', 'priceStatus', 'priceSource', 'publishState', 'featuredDeal', 'worthBuying', 'imageKey', 'imageUrl', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isStaff() && isValidId(productId) && isValidCatalogProduct(incoming()) &&
+        incoming().createdBy == existing().createdBy && validUpdateTs() && (
+          isEditorOrAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['priceStatus', 'currentPriceEgp', 'previousPriceEgp', 'priceSource', 'updatedAt'])
+        );
       allow delete: if isAdmin() && isValidId(productId);
     }
 
     match /telecom_offers/{offerId} {
       allow get, list: if isSignedIn() && (existing().publishState == 'published' || isStaff());
-
-      allow create: if isEditorOrAdmin() && isValidId(offerId) &&
-                       incoming().createdBy == request.auth.uid &&
-                       isValidTelecomOffer(incoming()) &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['carrierId', 'offerType', 'titleAr', 'titleEn', 'priceEgp', 'publishState', 'priceSource', 'createdBy', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['carrierId', 'offerType', 'titleAr', 'titleEn', 'priceEgp', 'actualBalanceEgp', 'quotaLabel', 'validityLabel', 'subscriptionCode', 'termsAr', 'publishState', 'priceSource', 'createdBy', 'createdAt', 'updatedAt']);
-
-      allow update: if isStaff() && isValidId(offerId) &&
-                       isValidTelecomOffer(incoming()) &&
-                       incoming().createdBy == existing().createdBy &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'priceEgp', 'actualBalanceEgp', 'quotaLabel', 'validityLabel', 'subscriptionCode', 'termsAr', 'publishState', 'priceSource', 'updatedAt']);
-
+      allow create: if isEditorOrAdmin() && isValidId(offerId) && incoming().createdBy == request.auth.uid &&
+        isValidTelecomOffer(incoming()) && validCreateTs() &&
+        incoming().keys().hasAll(['carrierId', 'offerType', 'titleAr', 'titleEn', 'priceEgp', 'publishState', 'priceSource', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['carrierId', 'offerType', 'titleAr', 'titleEn', 'priceEgp', 'actualBalanceEgp', 'quotaLabel', 'validityLabel', 'subscriptionCode', 'termsAr', 'publishState', 'priceSource', 'createdBy', 'createdAt', 'updatedAt']);
+      allow update: if isStaff() && isValidId(offerId) && isValidTelecomOffer(incoming()) &&
+        incoming().createdBy == existing().createdBy && validUpdateTs() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['titleAr', 'titleEn', 'priceEgp', 'actualBalanceEgp', 'quotaLabel', 'validityLabel', 'subscriptionCode', 'termsAr', 'publishState', 'priceSource', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(offerId);
     }
 
     match /reviews/{reviewId} {
       allow get, list: if isSignedIn() && (existing().moderationState == 'approved' || existing().userId == request.auth.uid || isStaff());
-
-      allow create: if isSignedIn() && isValidId(reviewId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().verifiedPurchase == false &&
-                       incoming().moderationState == 'approved' &&
-                       isValidReview(incoming()) &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['productId', 'userId', 'authorName', 'rating', 'comment', 'verifiedPurchase', 'moderationState', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['productId', 'userId', 'authorName', 'rating', 'comment', 'prosText', 'consText', 'verifiedPurchase', 'moderationState', 'createdAt', 'updatedAt']);
-
-      allow update: if isSignedIn() && isValidId(reviewId) &&
-                       isValidReview(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().productId == existing().productId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       (
-                         (existing().userId == request.auth.uid &&
-                          incoming().moderationState == existing().moderationState &&
-                          incoming().verifiedPurchase == existing().verifiedPurchase &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'prosText', 'consText', 'updatedAt'])) ||
-                         (isStaff() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['moderationState', 'verifiedPurchase', 'updatedAt']))
-                       );
-
+      allow create: if isSignedIn() && isValidId(reviewId) && incoming().userId == request.auth.uid &&
+        incoming().verifiedPurchase == false && incoming().moderationState == 'approved' &&
+        isValidReview(incoming()) && validCreateTs() &&
+        incoming().keys().hasAll(['productId', 'userId', 'authorName', 'rating', 'comment', 'verifiedPurchase', 'moderationState', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['productId', 'userId', 'authorName', 'rating', 'comment', 'prosText', 'consText', 'verifiedPurchase', 'moderationState', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(reviewId) && isValidReview(incoming()) &&
+        incoming().userId == existing().userId && incoming().productId == existing().productId && validUpdateTs() && (
+          (existing().userId == request.auth.uid && incoming().moderationState == existing().moderationState &&
+           incoming().verifiedPurchase == existing().verifiedPurchase &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'prosText', 'consText', 'updatedAt'])) ||
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['moderationState', 'verifiedPurchase', 'updatedAt']))
+        );
       allow delete: if isSignedIn() && isValidId(reviewId) && (existing().userId == request.auth.uid || isStaff());
     }
 
     match /community_reports/{reportId} {
       allow get, list: if isSignedIn() && (existing().userId == request.auth.uid || isStaff());
-
-      allow create: if isSignedIn() && isValidId(reportId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().status == 'pending' &&
-                       isValidReport(incoming()) &&
-                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().keys().hasAll(['userId', 'reportType', 'targetId', 'targetName', 'details', 'status', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'reportType', 'targetId', 'targetName', 'suggestedPriceEgp', 'details', 'status', 'createdAt', 'updatedAt']);
-
-      allow update: if isStaff() && isValidId(reportId) &&
-                       isValidReport(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().reportType == existing().reportType &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'details', 'updatedAt']);
-
+      allow create: if isSignedIn() && isValidId(reportId) && incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' && isValidReport(incoming()) && validCreateTs() &&
+        incoming().keys().hasAll(['userId', 'reportType', 'targetId', 'targetName', 'details', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'reportType', 'targetId', 'targetName', 'suggestedPriceEgp', 'details', 'status', 'createdAt', 'updatedAt']);
+      allow update: if isStaff() && isValidId(reportId) && isValidReport(incoming()) &&
+        incoming().userId == existing().userId && incoming().reportType == existing().reportType && validUpdateTs() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'details', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reportId);
     }
   }
