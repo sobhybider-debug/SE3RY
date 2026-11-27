@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated SE3RY user profile and app preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "language": { "type": "string", "enum": ["ar", "en"] },
+        "themeMode": { "type": "string", "enum": ["system", "light", "dark"] },
+        "role": { "type": "string", "enum": ["user", "reviewer", "editor", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "language", "themeMode", "role", "createdAt", "updatedAt"]
+    },
+    "FavoriteItem": {
+      "title": "FavoriteItem",
+      "description": "A product bookmarked in a user's favorites list.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "lowestPriceEgp": { "type": "number" },
+        "imageKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "categoryId", "lowestPriceEgp", "createdAt", "updatedAt"]
+    },
+    "WatchlistItem": {
+      "title": "WatchlistItem",
+      "description": "A product price alert tracked by a user.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "currentPriceEgp": { "type": "number" },
+        "targetPriceEgp": { "type": "number" },
+        "notifyOnDrop": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "currentPriceEgp", "targetPriceEgp", "notifyOnDrop", "createdAt", "updatedAt"]
+    },
+    "SavedComparison": {
+      "title": "SavedComparison",
+      "description": "A saved multi-product comparison (2 to 5 products).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "productIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "categoryId", "productIds", "createdAt", "updatedAt"]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "A user search query history entry.",
+      "type": "object",
+      "properties": {
+        "queryText": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["queryText", "categoryId", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Staff role entry for admin, editor, or data reviewer.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "editor", "reviewer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt", "updatedAt"]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "Product entry in the Egyptian market comparison catalog.",
+      "type": "object",
+      "properties": {
+        "nameAr": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "brand": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "subCategory": { "type": "string" },
+        "condition": { "type": "string", "enum": ["new", "used"] },
+        "currentPriceEgp": { "type": "number" },
+        "previousPriceEgp": { "type": "number" },
+        "unitSize": { "type": "string" },
+        "unitPriceEgp": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "viewCount": { "type": "integer" },
+        "releaseYear": { "type": "string" },
+        "warranty": { "type": "string" },
+        "availability": { "type": "string" },
+        "priceStatus": { "type": "string", "enum": ["updated", "needs_review", "unavailable", "outdated"] },
+        "priceSource": { "type": "string" },
+        "publishState": { "type": "string", "enum": ["published", "archived"] },
+        "featuredDeal": { "type": "boolean" },
+        "worthBuying": { "type": "boolean" },
+        "imageKey": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["nameAr", "nameEn", "brand", "categoryId", "condition", "currentPriceEgp", "priceStatus", "priceSource", "publishState", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TelecomOffer": {
+      "title": "TelecomOffer",
+      "description": "Egyptian telecom plan, recharge card, home internet, or SIM line offer.",
+      "type": "object",
+      "properties": {
+        "carrierId": { "type": "string", "enum": ["vodafone", "orange", "etisalat", "we"] },
+        "offerType": { "type": "string", "enum": ["recharge_card", "call_bundle", "internet_bundle", "home_internet", "sim_line"] },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "priceEgp": { "type": "number" },
+        "actualBalanceEgp": { "type": "number" },
+        "quotaLabel": { "type": "string" },
+        "validityLabel": { "type": "string" },
+        "subscriptionCode": { "type": "string" },
+        "termsAr": { "type": "string" },
+        "publishState": { "type": "string", "enum": ["published", "archived"] },
+        "priceSource": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["carrierId", "offerType", "titleAr", "titleEn", "priceEgp", "publishState", "priceSource", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProductReview": {
+      "title": "ProductReview",
+      "description": "User-submitted product review with rating, pros, cons, and moderation status.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "prosText": { "type": "string" },
+        "consText": { "type": "string" },
+        "verifiedPurchase": { "type": "boolean" },
+        "moderationState": { "type": "string", "enum": ["approved", "flagged", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "userId", "authorName", "rating", "comment", "verifiedPurchase", "moderationState", "createdAt", "updatedAt"]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "User report for wrong price, fake review, or new product suggestion.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "reportType": { "type": "string", "enum": ["wrong_price", "fake_review", "suggest_product"] },
+        "targetId": { "type": "string" },
+        "targetName": { "type": "string" },
+        "suggestedPriceEgp": { "type": "number" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reportType", "targetId", "targetName", "details", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and persisted settings"
+    },
+    "/users/{userId}/favorites/{productId}": {
+      "schema": { "$ref": "#/entities/FavoriteItem" },
+      "description": "User favorite products"
+    },
+    "/users/{userId}/watchlist/{productId}": {
+      "schema": { "$ref": "#/entities/WatchlistItem" },
+      "description": "User price alert watchlist"
+    },
+    "/users/{userId}/comparisons/{comparisonId}": {
+      "schema": { "$ref": "#/entities/SavedComparison" },
+      "description": "User saved product comparisons"
+    },
+    "/users/{userId}/search_history/{entryId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryEntry" },
+      "description": "User search history"
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Staff roles for admin, editor, and reviewer"
+    },
+    "/catalog_products/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "Admin-managed catalog products in Firestore"
+    },
+    "/telecom_offers/{offerId}": {
+      "schema": { "$ref": "#/entities/TelecomOffer" },
+      "description": "Admin-managed Egyptian telecom offers"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProductReview" },
+      "description": "User product reviews"
+    },
+    "/community_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CommunityReport" },
+      "description": "Wrong price reports, fake review flags, and product suggestions"
+    }
+  }
+}

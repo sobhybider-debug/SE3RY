@@ -1,0 +1,6 @@
+{
+  "name": "سِعري - Se3ry",
+  "description": "منصة مصرية ذكية وشاملة لمقارنة أسعار المنتجات والخدمات وشركات الاتصالات في مصر بالجنيه المصري، مع نظام البدائل الذكية ومساعد سِعري.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
